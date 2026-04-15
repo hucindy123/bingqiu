@@ -3,14 +3,15 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>霓虹对决 - 赛博冰球</title>
+    <title>冰球对决</title>
     <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
     <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
     <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
     <script src="https://cdn.tailwindcss.com"></script>
     <style>
-        body { margin: 0; background: #020617; color: white; font-family: sans-serif; overflow: hidden; display: flex; justify-content: center; align-items: center; height: 100vh; }
-        canvas { border: 4px solid #1e293b; border-radius: 12px; background: #0f172a; max-width: 95vw; max-height: 80vh; box-shadow: 0 0 30px rgba(34, 211, 238, 0.3); }
+        body { margin: 0; background: #020617; color: white; font-family: sans-serif; overflow: hidden; display: flex; justify-content: center; align-items: center; height: 100vh; cursor: none; }
+        canvas { border: 4px solid #1e293b; border-radius: 12px; background: #0f172a; max-width: 95vw; max-height: 80vh; box-shadow: 0 0 40px rgba(34, 211, 238, 0.3); cursor: none; }
+        .cursor-hint { position: fixed; width: 20px; height: 20px; border: 2px solid #22d3ee; border-radius: 50%; pointer-events: none; transform: translate(-50%, -50%); z-index: 100; }
     </style>
 </head>
 <body>
@@ -18,84 +19,140 @@
     <script type="text/babel">
         const { useState, useEffect, useRef } = React;
         const CANVAS_WIDTH = 800; const CANVAS_HEIGHT = 500;
-        
+        const PADDLE_RADIUS = 25; const PUCK_RADIUS = 12;
+
         function App() {
             const canvasRef = useRef(null);
             const [score, setScore] = useState({ p1: 0, p2: 0 });
             const [gameState, setGameState] = useState('menu');
             const p1 = useRef({ x: 100, y: 250 });
             const p2 = useRef({ x: 700, y: 250 });
-            const puck = useRef({ x: 400, y: 250, vx: 5, vy: 3 });
-            const keys = useRef({});
+            const puck = useRef({ x: 400, y: 250, vx: 6, vy: 3 });
+            const mousePos = useRef({ y: 250 });
 
             useEffect(() => {
-                const h = (e) => keys.current[e.code] = (e.type === 'keydown');
-                window.addEventListener('keydown', h); window.addEventListener('keyup', h);
-                return () => { window.removeEventListener('keydown', h); window.removeEventListener('keyup', h); };
+                const handleMouseMove = (e) => {
+                    if (!canvasRef.current) return;
+                    const rect = canvasRef.current.getBoundingClientRect();
+                    const scaleY = CANVAS_HEIGHT / rect.height;
+                    let newY = (e.clientY - rect.top) * scaleY;
+                    // 限制在场地内
+                    if (newY < PADDLE_RADIUS) newY = PADDLE_RADIUS;
+                    if (newY > CANVAS_HEIGHT - PADDLE_RADIUS) newY = CANVAS_HEIGHT - PADDLE_RADIUS;
+                    mousePos.current.y = newY;
+                };
+                window.addEventListener('mousemove', handleMouseMove);
+                return () => window.removeEventListener('mousemove', handleMouseMove);
             }, []);
 
             useEffect(() => {
                 if (gameState !== 'playing') return;
                 const ctx = canvasRef.current.getContext('2d');
                 let id;
+
                 const loop = () => {
-                    if (keys.current['KeyW'] && p1.current.y > 30) p1.current.y -= 8;
-                    if (keys.current['KeyS'] && p1.current.y < 470) p1.current.y += 8;
-                    if (keys.current['ArrowUp'] && p2.current.y > 30) p2.current.y -= 8;
-                    if (keys.current['ArrowDown'] && p2.current.y < 470) p2.current.y += 8;
+                    // 玩家 1 控制 
+                    p1.current.y += (mousePos.current.y - p1.current.y) * 0.2;
 
-                    puck.current.x += puck.current.vx; puck.current.y += puck.current.vy;
-                    if (puck.current.y < 15 || puck.current.y > 485) puck.current.vy *= -1;
+                    // 玩家 2 控制 
+                    const aiSpeed = 5.5; // AI 速度，可以调整难度
+                    if (puck.current.x > CANVAS_WIDTH / 2) { // 只有球在右半场时 AI 才积极移动
+                        if (p2.current.y < puck.current.y - 10) p2.current.y += aiSpeed;
+                        else if (p2.current.y > puck.current.y + 10) p2.current.y -= aiSpeed;
+                    } else {
+                        // 球在左半场时 AI 回到中心防守
+                        if (p2.current.y < 245) p2.current.y += 2;
+                        else if (p2.current.y > 255) p2.current.y -= 2;
+                    }
 
+                    // 冰球物理
+                    puck.current.x += puck.current.vx;
+                    puck.current.y += puck.current.vy;
+
+                    // 墙壁碰撞
+                    if (puck.current.y < PUCK_RADIUS || puck.current.y > CANVAS_HEIGHT - PUCK_RADIUS) {
+                        puck.current.vy *= -1;
+                    }
+
+                    // 球拍碰撞
                     [p1, p2].forEach(p => {
-                        const dx = puck.current.x - p.current.x, dy = puck.current.y - p.current.y;
-                        if (Math.sqrt(dx*dx + dy*dy) < 40) { 
-                            puck.current.vx *= -1.05; 
-                            puck.current.vx = Math.min(Math.max(puck.current.vx, -15), 15);
-                            puck.current.vy += (dy / 10);
+                        const dx = puck.current.x - p.current.x;
+                        const dy = puck.current.y - p.current.y;
+                        const dist = Math.sqrt(dx*dx + dy*dy);
+                        if (dist < PADDLE_RADIUS + PUCK_RADIUS) {
+                            const angle = Math.atan2(dy, dx);
+                            const speed = Math.sqrt(puck.current.vx**2 + puck.current.vy**2) * 1.05;
+                            puck.current.vx = Math.cos(angle) * Math.min(speed, 15);
+                            puck.current.vy = Math.sin(angle) * Math.min(speed, 15);
+                            // 防止粘连
+                            puck.current.x = p.current.x + Math.cos(angle) * (PADDLE_RADIUS + PUCK_RADIUS + 2);
                         }
                     });
 
-                    if (puck.current.x < 0) { setScore(s => ({...s, p2: s.p2+1})); reset(); }
-                    if (puck.current.x > 800) { setScore(s => ({...s, p1: s.p1+1})); reset(); }
+                    // 得分检测
+                    if (puck.current.x < 0) { setScore(s => ({...s, p2: s.p2+1})); reset(1); }
+                    if (puck.current.x > CANVAS_WIDTH) { setScore(s => ({...s, p1: s.p1+1})); reset(-1); }
 
-                    ctx.fillStyle = '#0f172a'; ctx.fillRect(0,0,800,500);
+                    // 绘制
+                    ctx.fillStyle = '#0f172a'; ctx.fillRect(0,0,CANVAS_WIDTH,CANVAS_HEIGHT);
+                    
+                    // 场地线
                     ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 2;
                     ctx.beginPath(); ctx.moveTo(400,0); ctx.lineTo(400,500); ctx.stroke();
-                    ctx.beginPath(); ctx.arc(400,250,50,0,7); ctx.stroke();
-                    
-                    ctx.fillStyle = '#22d3ee'; ctx.shadowBlur=15; ctx.shadowColor='#22d3ee';
-                    ctx.beginPath(); ctx.arc(p1.current.x, p1.current.y, 25, 0, 7); ctx.fill();
-                    ctx.fillStyle = '#e879f9'; ctx.shadowColor='#e879f9';
-                    ctx.beginPath(); ctx.arc(p2.current.x, p2.current.y, 25, 0, 7); ctx.fill();
-                    ctx.fillStyle = '#fff'; ctx.shadowColor='#fff';
-                    ctx.beginPath(); ctx.arc(puck.current.x, puck.current.y, 12, 0, 7); ctx.fill();
-                    ctx.shadowBlur=0;
+                    ctx.beginPath(); ctx.arc(400,250,60,0,7); ctx.stroke();
+
+                    // 绘制球拍
+                    drawCircle(ctx, p1.current.x, p1.current.y, PADDLE_RADIUS, '#22d3ee');
+                    drawCircle(ctx, p2.current.x, p2.current.y, PADDLE_RADIUS, '#e879f9');
+                    drawCircle(ctx, puck.current.x, puck.current.y, PUCK_RADIUS, '#ffffff');
+
                     id = requestAnimationFrame(loop);
                 };
-                const reset = () => { puck.current = { x: 400, y: 250, vx: puck.current.vx > 0 ? -5 : 5, vy: 3 }; };
-                loop(); return () => cancelAnimationFrame(id);
+
+                const drawCircle = (ctx, x, y, r, color) => {
+                    ctx.fillStyle = color; ctx.shadowBlur = 15; ctx.shadowColor = color;
+                    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+                    ctx.shadowBlur = 0;
+                };
+
+                const reset = (dir) => {
+                    puck.current = { x: 400, y: 250, vx: 6 * dir, vy: (Math.random() - 0.5) * 6 };
+                };
+
+                loop();
+                return () => cancelAnimationFrame(id);
             }, [gameState]);
 
             return (
                 <div className="flex flex-col items-center">
-                    <div className="flex justify-around w-full max-w-2xl mb-4 text-4xl font-bold">
-                        <span className="text-cyan-400">P1: {score.p1}</span>
-                        <span className="text-fuchsia-400">P2: {score.p2}</span>
+                    <div className="flex justify-around w-full max-w-2xl mb-6">
+                        <div className="text-center">
+                            <div className="text-sm text-cyan-400 uppercase tracking-widest">你 (鼠标)</div>
+                            <div className="text-6xl font-black text-white">{score.p1}</div>
+                        </div>
+                        <div className="text-center">
+                            <div className="text-sm text-fuchsia-400 uppercase tracking-widest">电脑 (AI)</div>
+                            <div className="text-6xl font-black text-white">{score.p2}</div>
+                        </div>
                     </div>
-                    <div className="relative">
-                        <canvas ref={canvasRef} width="800" height="500" />
+
+                    <div className="relative group">
+                        <canvas ref={canvasRef} width={CANVAS_WIDTH} height={CANVAS_HEIGHT} />
+                        
                         {gameState === 'menu' && (
-                            <div className="absolute inset-0 bg-slate-950/80 flex flex-col items-center justify-center rounded-xl">
-                                <h1 className="text-7xl font-black text-cyan-400 mb-8 italic tracking-tighter">NEON DUEL</h1>
-                                <button onClick={()=>setGameState('playing')} className="px-12 py-4 bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-2xl font-bold rounded-full transition-transform hover:scale-105">开始游戏</button>
-                                <div className="mt-8 text-slate-400 flex gap-12 text-sm">
-                                    <span>玩家1: W / S</span>
-                                    <span>玩家2: ↑ / ↓</span>
-                                </div>
+                            <div className="absolute inset-0 bg-slate-950/90 flex flex-col items-center justify-center rounded-xl">
+                                <h1 className="text-7xl font-black text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-fuchsia-500 mb-4 italic">NEON DUEL</h1>
+                                <p className="text-slate-400 mb-10 tracking-widest">单人挑战模式 • 鼠标控制</p>
+                                <button 
+                                    onClick={() => setGameState('playing')}
+                                    className="px-12 py-4 bg-white text-slate-950 text-2xl font-bold rounded-full hover:bg-cyan-400 transition-all transform hover:scale-110"
+                                >
+                                    进入赛场
+                                </button>
                             </div>
                         )}
                     </div>
+                    <p className="mt-6 text-slate-500 text-sm">提示：上下移动鼠标来控制蓝色球拍</p>
                 </div>
             );
         }
