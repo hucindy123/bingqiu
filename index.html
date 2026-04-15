@@ -1,14 +1,105 @@
 <!DOCTYPE html>
-<html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <title>Neon Duel: Cyber Hockey</title>
-    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Inter:wght@400;600&display=swap" rel="stylesheet">
-  <script type="module" crossorigin src="/assets/index-BSw6oAcC.js"></script>
-  <link rel="stylesheet" crossorigin href="/assets/index-CfpM4GSz.css">
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>霓虹对决 - 赛博冰球</title>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { margin: 0; background: #020617; color: white; font-family: sans-serif; overflow: hidden; display: flex; justify-content: center; align-items: center; height: 100vh; }
+        canvas { border: 4px solid #1e293b; border-radius: 12px; background: #0f172a; max-width: 95vw; max-height: 80vh; box-shadow: 0 0 30px rgba(34, 211, 238, 0.3); }
+    </style>
 </head>
-  <body>
+<body>
     <div id="root"></div>
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+        const CANVAS_WIDTH = 800; const CANVAS_HEIGHT = 500;
+        
+        function App() {
+            const canvasRef = useRef(null);
+            const [score, setScore] = useState({ p1: 0, p2: 0 });
+            const [gameState, setGameState] = useState('menu');
+            const p1 = useRef({ x: 100, y: 250 });
+            const p2 = useRef({ x: 700, y: 250 });
+            const puck = useRef({ x: 400, y: 250, vx: 5, vy: 3 });
+            const keys = useRef({});
+
+            useEffect(() => {
+                const h = (e) => keys.current[e.code] = (e.type === 'keydown');
+                window.addEventListener('keydown', h); window.addEventListener('keyup', h);
+                return () => { window.removeEventListener('keydown', h); window.removeEventListener('keyup', h); };
+            }, []);
+
+            useEffect(() => {
+                if (gameState !== 'playing') return;
+                const ctx = canvasRef.current.getContext('2d');
+                let id;
+                const loop = () => {
+                    if (keys.current['KeyW'] && p1.current.y > 30) p1.current.y -= 8;
+                    if (keys.current['KeyS'] && p1.current.y < 470) p1.current.y += 8;
+                    if (keys.current['ArrowUp'] && p2.current.y > 30) p2.current.y -= 8;
+                    if (keys.current['ArrowDown'] && p2.current.y < 470) p2.current.y += 8;
+
+                    puck.current.x += puck.current.vx; puck.current.y += puck.current.vy;
+                    if (puck.current.y < 15 || puck.current.y > 485) puck.current.vy *= -1;
+
+                    [p1, p2].forEach(p => {
+                        const dx = puck.current.x - p.current.x, dy = puck.current.y - p.current.y;
+                        if (Math.sqrt(dx*dx + dy*dy) < 40) { 
+                            puck.current.vx *= -1.05; 
+                            puck.current.vx = Math.min(Math.max(puck.current.vx, -15), 15);
+                            puck.current.vy += (dy / 10);
+                        }
+                    });
+
+                    if (puck.current.x < 0) { setScore(s => ({...s, p2: s.p2+1})); reset(); }
+                    if (puck.current.x > 800) { setScore(s => ({...s, p1: s.p1+1})); reset(); }
+
+                    ctx.fillStyle = '#0f172a'; ctx.fillRect(0,0,800,500);
+                    ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 2;
+                    ctx.beginPath(); ctx.moveTo(400,0); ctx.lineTo(400,500); ctx.stroke();
+                    ctx.beginPath(); ctx.arc(400,250,50,0,7); ctx.stroke();
+                    
+                    ctx.fillStyle = '#22d3ee'; ctx.shadowBlur=15; ctx.shadowColor='#22d3ee';
+                    ctx.beginPath(); ctx.arc(p1.current.x, p1.current.y, 25, 0, 7); ctx.fill();
+                    ctx.fillStyle = '#e879f9'; ctx.shadowColor='#e879f9';
+                    ctx.beginPath(); ctx.arc(p2.current.x, p2.current.y, 25, 0, 7); ctx.fill();
+                    ctx.fillStyle = '#fff'; ctx.shadowColor='#fff';
+                    ctx.beginPath(); ctx.arc(puck.current.x, puck.current.y, 12, 0, 7); ctx.fill();
+                    ctx.shadowBlur=0;
+                    id = requestAnimationFrame(loop);
+                };
+                const reset = () => { puck.current = { x: 400, y: 250, vx: puck.current.vx > 0 ? -5 : 5, vy: 3 }; };
+                loop(); return () => cancelAnimationFrame(id);
+            }, [gameState]);
+
+            return (
+                <div className="flex flex-col items-center">
+                    <div className="flex justify-around w-full max-w-2xl mb-4 text-4xl font-bold">
+                        <span className="text-cyan-400">P1: {score.p1}</span>
+                        <span className="text-fuchsia-400">P2: {score.p2}</span>
+                    </div>
+                    <div className="relative">
+                        <canvas ref={canvasRef} width="800" height="500" />
+                        {gameState === 'menu' && (
+                            <div className="absolute inset-0 bg-slate-950/80 flex flex-col items-center justify-center rounded-xl">
+                                <h1 className="text-7xl font-black text-cyan-400 mb-8 italic tracking-tighter">NEON DUEL</h1>
+                                <button onClick={()=>setGameState('playing')} className="px-12 py-4 bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-2xl font-bold rounded-full transition-transform hover:scale-105">开始游戏</button>
+                                <div className="mt-8 text-slate-400 flex gap-12 text-sm">
+                                    <span>玩家1: W / S</span>
+                                    <span>玩家2: ↑ / ↓</span>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            );
+        }
+        ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+    </script>
 </body>
 </html>
